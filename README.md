@@ -242,6 +242,41 @@ ser informados pelo ambiente. Reexecutar `create:admin`/`create:user` com o mesm
 e-mail redefine senha/perfil e atualiza o vínculo técnico; revoga sessões.
 Faça conscientemente.
 
+## Atualização de APK Android
+
+O endpoint público `GET /api/mobile/update` retorna a política, não recebe
+credenciais e não consulta nem altera o banco. Sem política, retorna
+`{"policy":null}` e a atualização fica desativada.
+
+Na VPS, publique primeiro o APK assinado. Em `.env.production`, ajuste
+`MOBILE_ANDROID_UPDATE_POLICY` e recrie apenas a API com o Compose de produção.
+Use o link HTTPS do artefato do Expo (`https://expo.dev/artifacts/eas/...`) ou
+um APK servido pelo BR LIFT em `https://admin.brlift.com.br/updates/...`.
+O arquivo precisa estar disponível no navegador dos técnicos.
+
+Exemplos para anunciar um APK futuro de build 3, em três modos (escolha uma linha):
+
+```dotenv
+# Sugestão dispensável
+MOBILE_ANDROID_UPDATE_POLICY='{"latest":3,"version":"1.2.0","downloadUrl":"https://expo.dev/artifacts/eas/EXEMPLO.apk"}'
+# Obriga atualizar o aplicativo inteiro abaixo do build 3
+MOBILE_ANDROID_UPDATE_POLICY='{"latest":3,"minimum":3,"version":"1.2.0","downloadUrl":"https://expo.dev/artifacts/eas/EXEMPLO.apk"}'
+# Obriga só nas funções listadas abaixo do build 3
+MOBILE_ANDROID_UPDATE_POLICY='{"latest":3,"features":{"pdf":3,"finalize":3,"registrations":3},"version":"1.2.0","downloadUrl":"https://expo.dev/artifacts/eas/EXEMPLO.apk"}'
+```
+
+Troque o URL de exemplo pelo link real e remova de `features` as funções que
+devem continuar livres. `message` é um texto opcional de até 240 caracteres.
+Para liberar novamente, deixe a variável vazia e recrie a API. Não é necessário
+gerar outro APK para mudar a política. APKs anteriores ao suporte a atualizações
+e clientes web não enviam o identificador de build e não são bloqueados.
+
+No diretório da API na VPS, depois de editar o arquivo de ambiente:
+
+```sh
+docker compose --env-file .env.production -f compose.production.yml up -d --no-deps --wait api
+```
+
 ## Piloto na VPS Hostinger: 1 vCPU, 4 GB RAM e 50 GB
 
 Use `compose.production.yml` com PostgreSQL e arquivos nos volumes locais da VPS.

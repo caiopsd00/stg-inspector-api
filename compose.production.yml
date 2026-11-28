@@ -39,6 +39,7 @@ services:
       GCS_BUCKET: ${GCS_BUCKET:-}
       PORT: 3333
       NODE_ENV: production
+      MOBILE_ANDROID_UPDATE_POLICY: ${MOBILE_ANDROID_UPDATE_POLICY:-}
       DOCUMENT_CONCURRENCY: "1"
       MEDIA_UPLOAD_CONCURRENCY: "1"
       NODE_OPTIONS: --max-old-space-size=512

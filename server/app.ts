@@ -10,11 +10,13 @@ import { createMediaRoutes } from "./routes/media.routes.js";
 import { createRecordsRoutes } from "./routes/records.routes.js";
 import { createUsersRoutes } from "./routes/users.routes.js";
 import { httpConfig } from "./http-config.js";
+import { androidBuildHeader, buildNeedsUpdate, readMobileUpdatePolicy, requestUpdateFeature } from "./mobile-updates.js";
 
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
   const { allowAllOrigins, origins, trustProxy } = httpConfig();
+  const mobileUpdatePolicy = readMobileUpdatePolicy(process.env.MOBILE_ANDROID_UPDATE_POLICY);
   app.set("trust proxy", trustProxy);
 
   app.use((req, res, next) => {
@@ -33,7 +35,7 @@ export function createApp() {
     }
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type,Authorization,X-BRLIFT-Database,X-BRLIFT-Contract",
+      `Content-Type,Authorization,X-BRLIFT-Database,X-BRLIFT-Contract,${androidBuildHeader}`,
     );
     res.setHeader(
       "Access-Control-Allow-Methods",
@@ -53,6 +55,15 @@ export function createApp() {
     });
   });
 
+  app.get("/api/mobile/update", (_req, res) => res.json({ policy: mobileUpdatePolicy }));
+  app.use("/api", (req, res, next) => {
+    if (buildNeedsUpdate(mobileUpdatePolicy, req.get(androidBuildHeader))) {
+      res.status(426).json({ error: "Atualize o BR LIFT para continuar.", code: "MOBILE_UPDATE_REQUIRED" });
+      return;
+    }
+    next();
+  });
+
   const authRoutes = createAuthRoutes();
   app.use(
     "/api/auth",
@@ -62,6 +73,13 @@ export function createApp() {
   app.use("/api", requireAuth);
   app.use("/api", express.json({ limit: "16mb", inflate: false }));
   app.use("/api/auth", authRoutes.privateRoutes);
+  app.use("/api", (req, res, next) => {
+    if (buildNeedsUpdate(mobileUpdatePolicy, req.get(androidBuildHeader), requestUpdateFeature(req))) {
+      res.status(426).json({ error: "Atualize o BR LIFT para usar esta função.", code: "MOBILE_UPDATE_REQUIRED" });
+      return;
+    }
+    next();
+  });
 
   app.use("/api", async (req, res, next) => {
     if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
