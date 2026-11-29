@@ -3,7 +3,8 @@ import { z } from "zod";
 
 export const androidBuildHeader = "X-BRLIFT-Android-Build";
 const build = z.number().int().min(1).max(2_100_000_000);
-const featureBuilds = z.strictObject({
+// Strip flags this server does not implement, without clearing the policy.
+const featureBuilds = z.object({
   pdf: build.optional(),
   finalize: build.optional(),
   registrations: build.optional(),

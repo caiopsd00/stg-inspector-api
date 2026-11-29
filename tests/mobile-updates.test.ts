@@ -32,6 +32,18 @@ test("classifica PDF, finalização e cadastros sem bloquear rascunhos ou seleto
   assert.equal(f("/catalog/clients"), undefined);
 });
 
+test("ignora funções desconhecidas sem desativar o mínimo geral ou as outras funções", () => {
+  const policy = readMobileUpdatePolicy(JSON.stringify({
+    ...portable, minimum: 3, features: { pdf: 4, exportarExcel: 999 },
+  }));
+  assert.deepEqual(policy?.features, { pdf: 4 });
+  assert.equal(policy?.latest, 5);
+  assert.equal(buildNeedsUpdate(policy, "2"), true);
+  assert.equal(buildNeedsUpdate(policy, "3"), false);
+  assert.equal(buildNeedsUpdate(policy, "3", "pdf"), true);
+  assert.equal(readMobileUpdatePolicy(JSON.stringify({ ...portable, features: { pdf: 6 } })), null);
+});
+
 test("falhas de configuração nunca exigem baixar APK de domínio não autorizado", () => {
   assert.equal(readMobileUpdatePolicy(undefined), null);
   assert.equal(readMobileUpdatePolicy(JSON.stringify({ ...portable, minimum: 6 })), null);

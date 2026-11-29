@@ -267,6 +267,10 @@ MOBILE_ANDROID_UPDATE_POLICY='{"latest":3,"features":{"pdf":3,"finalize":3,"regi
 
 Troque o URL de exemplo pelo link real e remova de `features` as funções que
 devem continuar livres. `message` é um texto opcional de até 240 caracteres.
+No Android 1.2.1 (build 4) em diante, a sugestão ao abrir também aparece
+quando existe um bloqueio por função. O bloqueio geral tem prioridade.
+API e mobile ignoram chaves de função desconhecidas mantendo as demais regras;
+para ativar uma nova função de fato, implemente a chave nos dois lados.
 Para liberar novamente, deixe a variável vazia e recrie a API. Não é necessário
 gerar outro APK para mudar a política. APKs anteriores ao suporte a atualizações
 e clientes web não enviam o identificador de build e não são bloqueados.
