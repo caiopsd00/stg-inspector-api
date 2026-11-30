@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { Entry } from "../contracts/domain.js";
+import { StorageNotFoundError } from "../server/object-storage/types.js";
 import { createDocumentService } from "../server/application/document-service.js";
 import {
   concurrencySetting,
@@ -65,4 +66,26 @@ test("concorrência inválida é rejeitada em vez de liberar trabalho sem limite
     if (before === undefined) delete process.env[name];
     else process.env[name] = before;
   }
+});
+
+test("PDFs simultâneos e repetidos da mesma revisão reutilizam os mesmos bytes", async () => {
+  const cache = new Map<string, Buffer>();
+  let conversions = 0;
+  const download = createDocumentService(async () => Buffer.from("PDF " + ++conversions), 1, () => ({
+    async read(key) {
+      const value = cache.get(key);
+      if (!value) throw new StorageNotFoundError(key);
+      return value;
+    },
+    async save(key, bytes) { cache.set(key, bytes); },
+    async exists(key) { return cache.has(key); },
+    async delete(key) { cache.delete(key); },
+  }));
+  const web = { id: "record", version: 1, payload: { notes: "Texto", type: "Externo" } } as Entry;
+  const mobile = { ...web, payload: { type: "Externo", notes: "Texto" } } as Entry;
+  const [first, second] = await Promise.all([download(web, "pdf"), download(mobile, "pdf")]);
+  assert.deepEqual(first, second);
+  assert.deepEqual(await download(mobile, "pdf"), first);
+  assert.equal(conversions, 1);
+  assert.notDeepEqual(await download({ ...web, version: 2 }, "pdf"), first);
 });

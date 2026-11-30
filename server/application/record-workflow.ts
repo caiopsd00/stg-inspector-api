@@ -1,4 +1,5 @@
 import type { Entry } from "../../contracts/domain.js";
+import { matchesRecordSearch, recordSearchText } from "../../contracts/record-search.js";
 import { canAdminister } from "../../contracts/domain.js";
 import type { User } from "../auth.js";
 import { sha } from "../auth.js";
@@ -39,13 +40,16 @@ export async function listRecordKind(
     const ownTechnicianId = canAdminister(user.role)
       ? null
       : (await technicianIdForUser(db, user)) || "";
-    return read(db, {
+    const entries = await read(db, {
       ...filter,
       ownTechnicianId,
       ownUserId: ownTechnicianId ? user.id : undefined,
       technicianId: canAdminister(user.role) ? filter.technicianId : undefined,
-      searchTechnician: canAdminister(user.role),
     });
+    const query = filter.q;
+    return query ? entries.filter((entry) => matchesRecordSearch(
+      recordSearchText([entry.number, entry.clientName, entry.technicianName, entry.payload]), query,
+    )) : entries;
   });
 }
 
@@ -56,8 +60,10 @@ export async function saveRecordKind(
   user: User,
   save: Save,
 ) {
-  const hash = sha(JSON.stringify({ kind, id, input }));
+  const hash = sha(JSON.stringify({ kind, id, input: { ...input, overwrite: undefined } }));
   return transaction(async (db) => {
+    // Serialize authorization and the subsequent write using the repository lock.
+    await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [kind + ":" + id]);
     await assertTechnicianCanSave(db, kind, id, user);
     const receipt = await receiptFor<Entry>(
       db,

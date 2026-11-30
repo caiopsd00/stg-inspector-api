@@ -7,6 +7,7 @@ import sharp from "sharp";
 import { createApp } from "../server/app.js";
 import { pool, transaction } from "../server/db.js";
 import { migrate } from "../server/migrate.js";
+import { recordUpdatedDay } from "../contracts/record-search.js";
 import { hashPassword } from "../server/auth.js";
 import { uploadMedia } from "../server/application/media-service.js";
 import { newReport, newDay, dayTotals } from "../contracts/domain.js";
@@ -868,7 +869,13 @@ test(
             headers: { Authorization: "Bearer " + token },
           });
           assert.equal(pdf.status, 200, await pdf.clone().text());
-          assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 4).toString(), "%PDF");
+          const webBytes = Buffer.from(await pdf.arrayBuffer());
+          assert.equal(webBytes.subarray(0, 4).toString(), "%PDF");
+          const mobile = await fetch(base + validUrl + "/document/pdf", {
+            headers: { Authorization: "Bearer " + token, "X-BRLIFT-Contract": "4", "X-BRLIFT-Database": databaseId },
+          });
+          assert.equal(mobile.status, 200);
+          assert.deepEqual(Buffer.from(await mobile.arrayBuffer()), webBytes);
         },
       );
       await scenario(
@@ -1556,16 +1563,10 @@ test(
         }),
       ]);
       assert.deepEqual(concurrent.map((r) => r.status).sort(), [200, 409]);
-      const list = await call(
-        "/api/reports?clientId=" +
-          clientId +
-          "&status=finalized&from=2026-09-01&to=2026-09-30",
-      );
-      assert.equal(list.items.length, 2);
-      assert.deepEqual(
-        new Set(list.items.map((r: any) => r.id)),
-        new Set([id, peopleId]),
-      );
+      const today = recordUpdatedDay(new Date().toISOString());
+      const list = await call(`/api/reports?clientId=${clientId}&status=finalized&from=${today}&to=${today}`);
+      for (const reportId of [id, peopleId]) assert.ok(list.items.some((row: any) => row.id === reportId));
+      assert.ok(list.items.every((row: any) => recordUpdatedDay(row.updatedAt) === today));
       const legacyId = crypto.randomUUID(),
         legacyPayload = { ...p, auxiliaries: [aux] };
       delete legacyPayload.additionalTechnicians;
@@ -1583,6 +1584,16 @@ test(
       assert.deepEqual(legacy.item.payload.additionalTechnicians, [
         { technicianId: aux, role: "auxiliary" },
       ]);
+      const overwrite = await call(
+        "/api/reports/" + legacyId,
+        { ...input, status: "draft", saveIntent: "draft", number: "LEGACY-" + tag,
+          overwrite: true, baseVersion: 0, mutationId: crypto.randomUUID(),
+          payload: { ...legacyPayload, observations: "Vazamento hidráulico " + tag } },
+        "PUT",
+      );
+      assert.equal(overwrite.item.version, legacy.item.version + 1);
+      assert.equal(overwrite.item.payload.observations, "Vazamento hidráulico " + tag);
+      assert.ok((await call("/api/reports?q=" + encodeURIComponent("hidraulico " + tag))).items.some((row: any) => row.id === legacyId));
       // A person already in a historical team remains usable after catalog deactivation.
       await call(
         "/api/catalog/technicians/" + aux,
@@ -1596,7 +1607,7 @@ test(
           status: "draft",
           number: "LEGACY-" + tag,
           technicianId: aux,
-          baseVersion: 1,
+          baseVersion: overwrite.item.version,
           mutationId: crypto.randomUUID(),
           payload: { ...p, additionalTechnicians: [], auxiliaries: [] },
         },
@@ -2325,14 +2336,8 @@ test(
             ).items;
             assert.ok(forgedFilter.some((row: any) => row.id === ownReportId));
             assert.ok(!forgedFilter.some((row: any) => row.id === id));
-            assert.equal(
-              (
-                await call(
-                  "/api/reports?q=" + encodeURIComponent("Técnico teste"),
-                )
-              ).items.length,
-              0,
-            );
+            const searchResults = (await call("/api/reports?q=" + encodeURIComponent("Técnico teste"))).items;
+            assert.ok(!searchResults.some((row: any) => row.id === id));
             const inspections = (await call("/api/inspections")).items;
             assert.ok(
               inspections.some((row: any) => row.id === ownInspectionId),

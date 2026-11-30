@@ -19,7 +19,7 @@ export async function persistWorkingCopy(
   const read = report ? readServiceOrders : readInspections;
   const save = report ? saveServiceOrder : saveInspection;
   const before = (await read(db, { id }))[0];
-  if ((before?.version || 0) !== input.baseVersion)
+  if ((!input.overwrite || !before) && (before?.version || 0) !== input.baseVersion)
     throw fail(409, "Conflito: existe uma edição mais recente no servidor. Seus dados locais foram preservados.");
   if (before?.status === "finalized" || input.status !== "draft")
     throw fail(422, "Rascunho indisponível para um registro já finalizado.");

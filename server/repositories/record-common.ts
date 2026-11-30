@@ -70,7 +70,7 @@ export async function prepareRecordSave(
   )
     p.primaryTechnicianRole =
       before.payload.primaryTechnicianRole || "technician";
-  if ((before?.version || 0) !== input.baseVersion)
+  if ((!input.overwrite || !before) && (before?.version || 0) !== input.baseVersion)
     throw fail(
       409,
       "Conflito: existe uma edição mais recente no servidor. Seus dados locais foram preservados.",

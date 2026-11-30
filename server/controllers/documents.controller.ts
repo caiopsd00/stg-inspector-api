@@ -5,11 +5,12 @@ import { createDocumentService, validateWorkingDocumentLinks } from "../applicat
 import { listRecords } from "../application/record-service.js";
 import { fail } from "../relational-utils.js";
 import { idSchema, inspectionSchema, kinds, reportSchema } from "../validation.js";
+import { getObjectStorage } from "../object-storage/index.js";
 import { documentFilename } from "../../contracts/domain.js";
 import { validateRecordCompletion } from "../domain/record-completion.js";
 
 export function createDocumentsController() {
-  const generate = createDocumentService();
+  const generate = createDocumentService(undefined, undefined, getObjectStorage);
   return {
     async download(req: Request, res: Response) {
       const kind = kinds.parse(req.params.kind);

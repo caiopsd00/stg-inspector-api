@@ -13,7 +13,6 @@ export type RecordFilter = {
   q?: string;
   ownTechnicianId?: string | null;
   ownUserId?: string;
-  searchTechnician?: boolean;
 };
 
 export const eqSnapshot = (r: any) => ({
@@ -56,12 +55,9 @@ export async function recordRows(
     ? "EXISTS (SELECT 1 FROM service_order_team tm WHERE tm.service_order_id=r.id AND tm.technician_id=$5)"
     : "r.technician_id=$5";
   const ownFilter = isReport
-    ? "EXISTS (SELECT 1 FROM service_order_team own_team WHERE own_team.service_order_id=r.id AND own_team.technician_id=$8)"
-    : "(r.technician_id=$8 OR r.approved_by_technician_id=$8)";
+    ? "EXISTS (SELECT 1 FROM service_order_team own_team WHERE own_team.service_order_id=r.id AND own_team.technician_id=$7)"
+    : "(r.technician_id=$7 OR r.approved_by_technician_id=$7)";
   const unassigned = unassignedWorkingDraft(kind, "r");
-  const teamSearch = isReport
-    ? "OR EXISTS (SELECT 1 FROM service_order_team tm WHERE tm.service_order_id=r.id AND (SELECT u.name FROM technicians t JOIN users u ON u.id=t.user_id WHERE t.id=tm.technician_id) ILIKE '%'||$7||'%')"
-    : "";
   const rows = (
     await db.query(
       `SELECT r.*,client.name AS client_name,client.cnpj AS client_cnpj,
@@ -74,10 +70,9 @@ export async function recordRows(
         LEFT JOIN technicians technician ON technician.id=${techId}
         LEFT JOIN users professional ON professional.id=technician.user_id
         ${isReport ? "" : "LEFT JOIN technicians approved ON approved.id=r.approved_by_technician_id LEFT JOIN users approver ON approver.id=approved.user_id"}
-    WHERE ($1::text IS NULL OR r.id=$1) AND ($2::date IS NULL OR r.date>=$2) AND ($3::date IS NULL OR r.date<=$3)
+    WHERE ($1::text IS NULL OR r.id=$1) AND ($2::date IS NULL OR (r.updated_at AT TIME ZONE 'America/Sao_Paulo')::date >= $2) AND ($3::date IS NULL OR (r.updated_at AT TIME ZONE 'America/Sao_Paulo')::date <= $3)
     AND ($4::text IS NULL OR r.client_id=$4) AND ($5::text IS NULL OR ${teamFilter}) AND ($6::text IS NULL OR r.status=$6)
-    AND ($7::text IS NULL OR COALESCE(r.working_copy->>'number',r.number) ILIKE '%'||$7||'%' OR client.name ILIKE '%'||$7||'%' OR ($9::boolean AND (${techName} ILIKE '%'||$7||'%' ${teamSearch})))
-    AND ($8::text IS NULL OR ${ownFilter} OR (r.created_by=$10::text AND ${unassigned})) ORDER BY r.updated_at DESC`,
+    AND ($7::text IS NULL OR ${ownFilter} OR (r.created_by=$8::text AND ${unassigned})) ORDER BY r.updated_at DESC`,
       [
         filter.id,
         filter.from,
@@ -85,9 +80,7 @@ export async function recordRows(
         filter.clientId,
         filter.technicianId,
         filter.status,
-        filter.q,
         filter.ownTechnicianId,
-        filter.searchTechnician !== false,
         filter.ownUserId,
       ],
     )

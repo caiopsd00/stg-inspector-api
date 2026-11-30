@@ -30,6 +30,7 @@ export const recordInput = z.object({
   saveIntent: z.enum(["save", "draft", "finalize"]).optional(),
   payload: z.record(z.string(), z.any()),
   baseVersion: z.number().int().min(0),
+  overwrite: z.literal(true).optional(),
   mutationId: idSchema,
 });
 export const loginInput = z.object({

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { StorageConflictError, StorageNotFoundError, type ObjectStorage } from "../object-storage/types.js";
 import { reportTeam, type Entry } from "../../contracts/domain.js";
 import { pool } from "../db.js";
 import { catalogTables, reference } from "../repositories/catalog-repository.js";
@@ -15,13 +17,49 @@ export function createDocumentService(
   generate: GenerateDocument = (item, format) =>
     documentForRecord(item, format, getObjectStorage()),
   limit = concurrencySetting("DOCUMENT_CONCURRENCY"),
+  cache?: () => ObjectStorage,
 ) {
   const run = createConcurrencyLimit(
     limit,
     "Há outro documento em geração. Aguarde e tente novamente.",
   );
-  return (item: Entry, format: "pdf" | "docx") =>
-    run(() => generate(item, format));
+  const pending = new Map<string, Promise<Buffer>>();
+  return async (item: Entry, format: "pdf" | "docx") => {
+    if (!cache || format !== "pdf") return run(() => generate(item, format));
+    const storage = cache();
+    const key = pdfStorageKey(item);
+    const existing = pending.get(key);
+    if (existing) return existing;
+    const task = (async () => {
+      const cached = await storage.read(key).catch((error: unknown) => {
+        if (!(error instanceof StorageNotFoundError)) throw error;
+        return null;
+      });
+      if (cached) return cached;
+      return run(async () => {
+        const bytes = await generate(item, "pdf");
+        try {
+          await storage.save(key, bytes, "application/pdf");
+          return bytes;
+        } catch (error) {
+          if (!(error instanceof StorageConflictError)) throw error;
+          return storage.read(key);
+        }
+      });
+    })().finally(() => pending.delete(key));
+    pending.set(key, task);
+    return task;
+  };
+}
+
+// The same authorized snapshot uses the same artifact, regardless of device or converter metadata.
+function pdfStorageKey(item: Entry) {
+  const hash = createHash("sha256").update(JSON.stringify(item, (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]))
+      : value,
+  )).digest("hex");
+  return "documents/pdf-v1/" + hash + ".pdf";
 }
 
 // A working copy keeps raw selections for later editing. A valid-looking ID
