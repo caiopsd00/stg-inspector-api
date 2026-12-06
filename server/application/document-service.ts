@@ -59,7 +59,8 @@ function pdfStorageKey(item: Entry) {
       ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]))
       : value,
   )).digest("hex");
-  return "documents/pdf-v1/" + hash + ".pdf";
+  const layout = item.kind === "reports" && item.status === "draft" ? "pdf-v2" : "pdf-v1";
+  return "documents/" + layout + "/" + hash + ".pdf";
 }
 
 // A working copy keeps raw selections for later editing. A valid-looking ID

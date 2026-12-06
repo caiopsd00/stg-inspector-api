@@ -163,6 +163,15 @@ test(
       assert.equal(res.status, expected, JSON.stringify(value));
       return value;
     }
+    async function reportPdf(url: string, headers?: Record<string, string>) {
+      const res = await fetch(base + url + "/document/pdf", {
+        headers: { Authorization: "Bearer " + token, ...headers },
+      });
+      assert.equal(res.status, 200, res.ok ? undefined : await res.text());
+      const pdf = Buffer.from(await res.arrayBuffer());
+      assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+      return pdf;
+    }
     try {
       await call("/api/reports", undefined, "GET", 401);
       const auth = await call("/api/auth/login", { email, password });
@@ -820,7 +829,8 @@ test(
               mutationId: crypto.randomUUID(),
             };
             const saved = (await call(url, changed, "PUT")).item;
-            await call(url + "/document/pdf", undefined, "GET", 422);
+            if (kind === "reports") await reportPdf(url);
+            else await call(url + "/document/pdf", undefined, "GET", 422);
             await call(url, {
               ...changed, status: "finalized", saveIntent: "finalize", baseVersion: saved.version, mutationId: crypto.randomUUID(),
             }, "PUT", 422);
@@ -862,24 +872,27 @@ test(
             assert.match((await call(url + "/document/pdf", undefined, "GET", 422)).error, expected);
           }
           const validUrl = "/api/reports/" + crypto.randomUUID();
-          await call(validUrl, {
+          const unsigned = { ...p, technicianSignature: undefined, clientSignature: undefined };
+          const { item: draft } = await call(validUrl, {
             ...input, number: crypto.randomUUID(), status: "draft", saveIntent: "draft", mutationId: crypto.randomUUID(),
+            payload: unsigned,
           }, "PUT");
-          const pdf = await fetch(base + validUrl + "/document/pdf", {
-            headers: { Authorization: "Bearer " + token },
+          const webBytes = await reportPdf(validUrl);
+          const mobileBytes = await reportPdf(validUrl, {
+            "X-BRLIFT-Contract": "4", "X-BRLIFT-Database": databaseId, "X-BRLIFT-Android-Build": "9",
           });
-          assert.equal(pdf.status, 200, await pdf.clone().text());
-          const webBytes = Buffer.from(await pdf.arrayBuffer());
-          assert.equal(webBytes.subarray(0, 4).toString(), "%PDF");
-          const mobile = await fetch(base + validUrl + "/document/pdf", {
-            headers: { Authorization: "Bearer " + token, "X-BRLIFT-Contract": "4", "X-BRLIFT-Database": databaseId },
-          });
-          assert.equal(mobile.status, 200);
-          assert.deepEqual(Buffer.from(await mobile.arrayBuffer()), webBytes);
+          assert.deepEqual(mobileBytes, webBytes);
+          assert.deepEqual((await call(validUrl)).item, draft, "Exportar não altera nem finaliza o atendimento");
+          const rejected = await call(validUrl, {
+            ...input, number: draft.number, payload: unsigned, status: "finalized", saveIntent: "finalize",
+            baseVersion: draft.version, mutationId: crypto.randomUUID(),
+          }, "PUT", 422);
+          assert.match(rejected.error, /Assinaturas do técnico e cliente são obrigatórias/);
+          assert.deepEqual((await call(validUrl)).item, draft, "Finalização rejeitada mantém a ficha em rascunho");
         },
       );
       await scenario(
-        "rascunhos de atendimento preservam horários e KM regressivos; só conclusão e PDF rejeitam",
+        "rascunho de atendimento com horários ou KM regressivos exporta sem finalizar",
         async () => {
           for (const field of [
             "start",
@@ -914,7 +927,7 @@ test(
               mutationId: crypto.randomUUID(),
             }, "PUT", 422);
             assert.match(rejected.error, expected);
-            assert.match((await call(url + "/document/pdf", undefined, "GET", 422)).error, expected);
+            await reportPdf(url);
             await pool.query("DELETE FROM service_orders WHERE id=$1", [draft.id]);
           }
         },
@@ -997,7 +1010,7 @@ test(
       );
       const first = await call("/api/reports/" + id, input, "PUT");
       await scenario(
-        "relatório e inspeção guardam rascunho com virada de dia e bloqueiam o PDF até corrigir",
+        "rascunho com virada de dia exporta PDF de atendimento, mas não de inspeção",
         async () => {
           for (const kind of ["reports", "inspections"] as const) {
             const recordId = crypto.randomUUID();
@@ -1035,13 +1048,11 @@ test(
             const url = "/api/" + kind + "/" + recordId;
             const initial = (await call(url, body, "PUT")).item;
             assert.equal(initial.payload.days[0].periods[0].end, "01:00");
-            const rejected = await call(
-              url + "/document/pdf",
-              undefined,
-              "GET",
-              422,
-            );
-            assert.match(JSON.stringify(rejected), /23:59/);
+            if (kind === "reports") await reportPdf(url);
+            else {
+              const rejected = await call(url + "/document/pdf", undefined, "GET", 422);
+              assert.match(JSON.stringify(rejected), /23:59/);
+            }
             period.end = "23:59";
             payload.days.push({
               ...newDay("second"),

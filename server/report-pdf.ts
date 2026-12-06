@@ -15,6 +15,7 @@ import {
   hasPeriodData,
   reportTypeLabels,
   signatureDateTime,
+  validateSchedule,
   type Entry,
   type Report,
   type Media,
@@ -32,6 +33,7 @@ export async function createReportPdf(
   storage: ObjectStorage,
 ): Promise<Buffer> {
   const data = record.payload as Report;
+  const draft = record.status === "draft";
   const logo = await brandLogo("lime");
   const doc = new PDFDocument({
     size: "A4",
@@ -319,7 +321,7 @@ export async function createReportPdf(
   }
 
   doc.y = 76;
-  if (record.status === "draft")
+  if (draft)
     textBlock("RASCUNHO — documento ainda não finalizado", {
       bold: true,
       color: "#a33520",
@@ -447,11 +449,21 @@ export async function createReportPdf(
       `Código: ${part.code || "—"}  •  Fornecedor: ${part.supplier || "—"}  •  Quantidade: ${part.quantity}  •  Tipo de aplicação: ${part.kind === "replaced" ? "Substituição" : "Solicitação"}`,
     );
 
-  const days = data.days.filter(hasDayData);
+  const pendingTotals = "Totais não calculados: cronograma incompleto ou inválido.";
+  const days = data.days.filter(hasDayData).map((day) => {
+    if (draft) {
+      try {
+        validateSchedule([day], true, data.formRevision === 2);
+      } catch {
+        return { day, canTotal: false };
+      }
+    }
+    return { day, canTotal: true };
+  });
   section("Cronograma de atendimento", days.length ? 150 : 80);
   if (!days.length)
     textBlock("Nenhum dia de atendimento registrado.", { color: "#777777" });
-  for (const [di, day] of days.entries()) {
+  for (const [di, { day, canTotal }] of days.entries()) {
     ensure(140);
     const y = doc.y;
     doc.rect(MARGIN, y, width, 26).fill("#f4f1e8");
@@ -461,7 +473,7 @@ export async function createReportPdf(
       .fontSize(9)
       .fillColor(INK)
       .text(
-        `DIA ${String(di + 1).padStart(2, "0")}  ·  ${date(day.date)}`,
+        `DIA ${String(di + 1).padStart(2, "0")}  ·  ${clean(date(day.date))}`,
         MARGIN + 9,
         y + 8,
         { lineBreak: false },
@@ -472,44 +484,43 @@ export async function createReportPdf(
         bold: true,
         color: "#454545",
       });
-    const crew =
-      day.participants === undefined
-        ? [
-            {
-              technicianId: record.technicianId ?? "",
-              present: true,
-              sameHoursAs: null,
-              sameVehicleAs: null,
-            },
-          ]
-        : day.participants.filter((p) => p.present);
+    const crew = day.participants?.filter((p) => p.present) ?? [null];
     for (const person of crew) {
       ensure(75);
-      const schedule =
-        day.participants === undefined
-          ? day
-          : participantDay(day, person.technicianId);
+      let schedule = day;
+      if (person) {
+        try {
+          schedule = participantDay(day, person.technicianId);
+        } catch (error) {
+          if (!draft) throw error;
+          // Preserve independent entries when a draft has a broken reference.
+          schedule = {
+            ...day,
+            participants: undefined,
+            periods: person.periods,
+            odometerStart: person.odometerStart,
+            odometerEnd: person.odometerEnd,
+          };
+        }
+      }
       textBlock(
-        day.participants === undefined
-          ? "Horários registrados"
-          : personName(person.technicianId),
+        person ? personName(person.technicianId) : "Horários registrados",
         { bold: true, size: 9, gap: 3 },
       );
-      if (person.sameHoursAs)
+      if (person?.sameHoursAs)
         textBlock(`Mesmo horário de ${personName(person.sameHoursAs)}`, {
           size: 8,
           color: "#666666",
           gap: 3,
         });
-      if (person.sameVehicleAs)
+      if (person?.sameVehicleAs)
         textBlock(
           `Mesmo carro de ${personName(person.sameVehicleAs)} — KM e deslocamentos compartilhados`,
           { size: 8, color: "#666666", gap: 3 },
         );
-      const ownTotals =
-        day.participants === undefined
-          ? dayTotals(schedule)
-          : participantTotals(day, person.technicianId);
+      const ownTotals = !canTotal ? null : person
+        ? participantTotals(day, person.technicianId)
+        : dayTotals(schedule);
       pairGrid([
         ...(schedule.odometerStart || schedule.odometerEnd
           ? [
@@ -521,9 +532,9 @@ export async function createReportPdf(
           : []),
         [
           "KM total",
-          ownTotals.km
+          ownTotals?.km
             ? `${ownTotals.km} km`
-            : person.sameVehicleAs
+            : ownTotals && person?.sameVehicleAs
               ? "Compartilhado (não duplicado)"
               : "—",
         ],
@@ -545,7 +556,7 @@ export async function createReportPdf(
               `${periodLabels[kind]} ${pi + 1}`,
               `${period.start || "—"} às ${period.end || "—"}`,
             ],
-            ["Pausa", formatDuration(Number(period.pauseMinutes || 0))],
+            ["Pausa", draft && !period.pauseMinutes ? "—" : formatDuration(Number(period.pauseMinutes || 0))],
             ...(data.formRevision === 2 ||
             period.odometerStart ||
             period.odometerEnd
@@ -554,16 +565,18 @@ export async function createReportPdf(
                   ["KM final", period.odometerEnd],
                 ] as [string, unknown][])
               : []),
-            [`Totais ${totalLabel} ${pi + 1}`, periodSummary(period)],
+            [`Totais ${totalLabel} ${pi + 1}`, canTotal ? periodSummary(period) : "—"],
           ]);
         }
       }
-      pairGrid([
+      if (ownTotals) pairGrid([
         ["Trabalho", formatDuration(ownTotals.work)],
         ["Deslocamento", formatDuration(ownTotals.travel)],
       ]);
     }
-    if (day.participants !== undefined) {
+    if (!canTotal) {
+      textBlock(pendingTotals, { color: "#777777", size: 8 });
+    } else if (day.participants !== undefined) {
       const totals = dayTotals(day);
       textBlock(
         `Total do dia (KM sem duplicidade): ${totals.km} km  •  Trabalho da equipe: ${formatDuration(totals.work)}  •  Deslocamento da equipe: ${formatDuration(totals.travel)}`,
@@ -571,8 +584,8 @@ export async function createReportPdf(
       );
     }
   }
-  const total = days.reduce(
-    (sum, day) => {
+  const total = !draft || (days.length > 0 && days.every(({ canTotal }) => canTotal)) ? days.reduce(
+    (sum, { day }) => {
       const current = dayTotals(day);
       return {
         work: sum.work + current.work,
@@ -581,8 +594,10 @@ export async function createReportPdf(
       };
     },
     { work: 0, travel: 0, km: 0 },
-  );
-  const summaryText = `Trabalho ${formatDuration(total.work)}  •  Deslocamento ${formatDuration(total.travel)}  •  KM ${total.km}`;
+  ) : null;
+  const summaryText = total
+    ? `Trabalho ${formatDuration(total.work)}  •  Deslocamento ${formatDuration(total.travel)}  •  KM ${total.km}`
+    : pendingTotals;
   doc.font("Helvetica").fontSize(9);
   const summaryHeight =
     24 + doc.heightOfString(summaryText, { width: width - 24, lineGap: 2 }) + 8;

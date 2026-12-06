@@ -296,6 +296,11 @@ test(
         assert.ok(!(await call(other, "/" + kind)).items.some((item: any) => item.id === saved.id));
         assert.equal((await call(tech, url)).item.id, saved.id);
         await call(other, url, undefined, "GET", 404);
+        if (kind === "reports") {
+          await call(other, url + "/document/pdf", undefined, "GET", 404);
+          const pdf = await call(tech, url + "/document/pdf");
+          assert.equal(Buffer.from(pdf).subarray(0, 4).toString(), "%PDF");
+        }
         await call(other, url, { ...base, baseVersion: saved.version }, "PUT", 404);
         const withMedia = kind === "reports"
           ? {
@@ -357,9 +362,8 @@ test(
             },
           });
           const team = (await call(tech, `/${kind}/${id}`)).item;
-          // The team member can reach the document, but the empty record
-          // still needs to pass completion rules before it can export.
-          await call(tech, `/${kind}/${id}/document/pdf`, undefined, "GET", 422);
+          const pdf = await call(tech, `/${kind}/${id}/document/pdf`);
+          assert.equal(Buffer.from(pdf).subarray(0, 4).toString(), "%PDF");
           await call(tech, `/${kind}/${id}`, {
             ...team,
             saveIntent: "draft",

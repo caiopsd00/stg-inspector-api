@@ -426,6 +426,36 @@ function pdfTextOperators(pdf: Buffer) {
   return pdfTextPages(pdf).flat();
 }
 
+test("PDF de atendimento em andamento preserva horários parciais e não inventa totais", async () => {
+  const entry = reportEntry(randomUUID());
+  const report = { ...newReport(), requester: "Contato em campo" };
+  const period = {
+    id: "work", kind: "work" as const, start: "09:10", end: "",
+    pauseMinutes: "15", odometerStart: "200", odometerEnd: "100",
+  };
+  report.days = [
+    { ...newDay("first"), date: "", periods: [period] },
+    {
+      ...newDay("second"), date: "2026-11-18",
+      participants: [{
+        technicianId: "tech", present: true, periods: [{ ...period, start: "10:30" }],
+        odometerStart: "", odometerEnd: "", sameHoursAs: "indisponivel", sameVehicleAs: null,
+      }],
+    },
+  ];
+  entry.payload = report;
+  const before = structuredClone(entry);
+  const pdf = await createReportPdf(entry, fakeCloud().storage);
+  const text = pdfTextOperators(pdf).join(" ");
+  assert.match(text, /RASCUNHO.*documento ainda não finalizado/);
+  assert.match(text, /Contato em campo/);
+  assert.match(text, /09:10/);
+  assert.match(text, /10:30/);
+  assert.match(text, /Totais não calculados: cronograma incompleto ou inválido/);
+  assert.doesNotMatch(text, /Trabalho 0h00min/);
+  assert.deepEqual(entry, before);
+});
+
 test("PDF preserva descrição do motivo antes do serviço, mesmo em históricos com textos iguais", async () => {
   for (const formRevision of [undefined, 2] as const) {
     for (const description of [

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { createDocumentService, validateWorkingDocumentLinks } from "../application/document-service.js";
 import { listRecords } from "../application/record-service.js";
 import { fail } from "../relational-utils.js";
-import { idSchema, inspectionSchema, kinds, reportSchema } from "../validation.js";
+import { idSchema, inspectionSchema, kinds, reportSchema, workingReportSchema } from "../validation.js";
 import { getObjectStorage } from "../object-storage/index.js";
 import { documentFilename } from "../../contracts/domain.js";
 import { validateRecordCompletion } from "../domain/record-completion.js";
@@ -19,9 +19,10 @@ export function createDocumentsController() {
       const item = (await listRecords(kind, req.user!, { id }))[0];
       if (!item) throw fail(404, "Registro não encontrado.");
       if (format === "pdf" || "workingCopy" in item) {
-        validateRecordCompletion(kind, item);
+        const draftReportPdf = kind === "reports" && format === "pdf" && item.status === "draft";
+        if (!draftReportPdf) validateRecordCompletion(kind, item);
         if ("workingCopy" in item) {
-          const shape = kind === "reports" ? reportSchema : inspectionSchema;
+          const shape = draftReportPdf ? workingReportSchema : kind === "reports" ? reportSchema : inspectionSchema;
           if (!shape.safeParse(item.payload).success)
             throw fail(422, "Confira os campos do formulário antes de gerar o documento.");
           await validateWorkingDocumentLinks(item);
