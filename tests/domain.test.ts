@@ -18,6 +18,7 @@ import {
   validateReportTeam,
   permanentEquipment,
   validateEquipment,
+  previousEquipmentReport,
   changeEntryClient,
   changeReportType,
   hasReportTravel,
@@ -715,6 +716,19 @@ test("edição do mesmo cliente preserva equipamento; troca limpa somente víncu
   assert.equal(next.payload.documentFields["010"], "09/10/2026");
 });
 
+test("último atendimento da máquina nunca é o próprio formulário aberto", () => {
+  const [last, previous] = ["last", "previous"].map((id) => ({
+    id,
+    number: id,
+    date: "2026-12-10",
+    pendings: [],
+  }));
+  const equipment = { lastReports: [last, previous] };
+  assert.equal(previousEquipmentReport(equipment, "new"), last);
+  assert.equal(previousEquipmentReport(equipment, "last"), previous);
+  assert.equal(previousEquipmentReport({ lastReports: [last] }, "last"), undefined);
+  assert.equal(previousEquipmentReport(undefined, "new"), undefined);
+});
 test("rascunho parcial permitido; finalização exige equipamento e serviços em cada motivo", () => {
   const r = newReport();
   assert.doesNotThrow(() => validateReport(r, false));

@@ -25,7 +25,6 @@ import {
   year,
   date,
   readingColumns,
-  fail,
   audit,
   reading,
   brDate,
@@ -33,18 +32,21 @@ import {
   stamp,
   mediaDTO,
 } from "../relational-utils.js";
+import { fail } from "../errors.js";
 import { periodColumns, periodFromRow } from "./schedule-columns.js";
+
+const templateItemByCode = new Map(
+  templateInspectionSections.flatMap((s) => s.items).map((i) => [i.code, i]),
+);
 
 export async function readInspections(
   db: DB,
   filter: RecordFilter = {},
 ): Promise<Entry[]> {
-  const { rows, children } = await recordRows(db, "inspections", filter);
+  const { rows, own } = await recordRows(db, "inspections", filter);
   return rows.map((r: any) => {
-    const items = children.inspection_items.filter(
-        (i) => i.inspection_id === r.id,
-      ),
-      files = children.inspection_files.filter((f) => f.inspection_id === r.id);
+    const items = own("inspection_items", r.id),
+      files = own("inspection_files", r.id);
     const images = (purpose: string) =>
       files.filter((f) => f.purpose === purpose).map(mediaDTO);
     const documentImages: Record<string, any[]> = {
@@ -60,9 +62,7 @@ export async function readInspections(
         section = { id: item.section_id, name: item.section_name, items: [] };
         sections.push(section);
       }
-      const slots = templateInspectionSections
-        .flatMap((s) => s.items)
-        .find((i) => i.code === item.code)?.extraImageSlots;
+      const slots = templateItemByCode.get(item.code)?.extraImageSlots;
       section.items.push({
         id: item.id,
         code: item.code,
@@ -82,17 +82,13 @@ export async function readInspections(
     const payload = {
       ...(r.form_revision === 2 ? { formRevision: 2 } : {}),
       vehicleSnapshot: vehicleSnap(r),
-      days: children.inspection_days
-        .filter((day) => day.inspection_id === r.id)
+      days: own("inspection_days", r.id)
         .map((day) => ({
           ...newDay(day.id),
           date: isoDate(day.date),
           notes: day.notes,
-          periods: children.inspection_day_periods
-            .filter(
-              (period) =>
-                period.inspection_id === r.id && period.day_id === day.id,
-            )
+          periods: own("inspection_day_periods", r.id)
+            .filter((period) => period.day_id === day.id)
             .map(periodFromRow),
         })),
       id: r.id,

@@ -1,9 +1,13 @@
 import sharp from "sharp";
 
-import { fail } from "../relational-utils.js";
+import { fail } from "../errors.js";
 
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAX_INPUT_PIXELS = 40_000_000;
+// Originals up to this size arrive untouched; only this step resizes them, so
+// a photo is never compressed twice on its way to storage.
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_STORED_BYTES = 10 * 1024 * 1024;
+// Covers 48, 50 and 64 MP phone cameras.
+const MAX_INPUT_PIXELS = 64_500_000;
 
 // One vCPU is shared with PostgreSQL and LibreOffice in the pilot VPS.
 sharp.concurrency(1);
@@ -16,8 +20,8 @@ export async function prepareMediaImage(dataUrl: string) {
     );
   if (!match) throw fail(422, "Use PNG, JPEG ou WebP.");
   const source = Buffer.from(match[2], "base64");
-  if (source.length > MAX_IMAGE_BYTES)
-    throw fail(422, "Imagem maior que 10 MB.");
+  if (source.length > MAX_UPLOAD_BYTES)
+    throw fail(422, "Imagem maior que 25 MB.");
 
   let bytes: Buffer;
   let mime: "image/png" | "image/jpeg";
@@ -39,7 +43,7 @@ export async function prepareMediaImage(dataUrl: string) {
         ? await normalized.png({ compressionLevel: 9 }).toBuffer()
         : await normalized.jpeg({ quality: 82 }).toBuffer();
 
-    if (bytes.length > MAX_IMAGE_BYTES) {
+    if (bytes.length > MAX_STORED_BYTES) {
       bytes = await sharp(source, {
         limitInputPixels: MAX_INPUT_PIXELS,
         failOn: "warning",
@@ -57,10 +61,10 @@ export async function prepareMediaImage(dataUrl: string) {
       mime = "image/jpeg";
     }
   } catch {
-    throw fail(422, "Imagem inválida ou excede 40 megapixels.");
+    throw fail(422, "Imagem inválida ou excede 64 megapixels.");
   }
-  if (bytes.length > MAX_IMAGE_BYTES)
-    throw fail(422, "Imagem inválida ou maior que 10 MB.");
+  if (bytes.length > MAX_STORED_BYTES)
+    throw fail(422, "Não foi possível reduzir esta imagem.");
   const { width, height } = await sharp(bytes).metadata();
   return { bytes, mime, width, height };
 }

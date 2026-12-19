@@ -5,7 +5,7 @@ import {
   type Report,
 } from "../../../contracts/domain.js";
 import type { User } from "../../auth.js";
-import { fail } from "../../relational-utils.js";
+import { fail } from "../../errors.js";
 import { saveServiceOrder } from "../../repositories/service-order-repository.js";
 import type { recordInput } from "../../validation.js";
 import { saveRecordKind } from "../record-workflow.js";

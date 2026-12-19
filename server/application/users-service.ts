@@ -1,4 +1,4 @@
-import { fail } from "../relational-utils.js";
+import { fail } from "../errors.js";
 import { isTechnician } from "../../contracts/domain.js";
 import { profileByUserId, userRows } from "../repositories/users-repository.js";
 export {

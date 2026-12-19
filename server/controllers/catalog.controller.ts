@@ -6,7 +6,7 @@ import {
   listCatalogItems,
   saveCatalogItem,
 } from "../application/catalog-service.js";
-import { fail } from "../relational-utils.js";
+import { fail } from "../errors.js";
 import {
   archiveCatalogInput,
   catalogInput,

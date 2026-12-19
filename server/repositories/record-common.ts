@@ -1,6 +1,7 @@
 import { reportTeam, type Kind } from "../../contracts/domain.js";
 import { reference } from "./catalog-repository.js";
-import { type DB, fail, insert, fileId, date } from "../relational-utils.js";
+import { type DB, insert, fileId, date } from "../relational-utils.js";
+import { fail, versionConflict } from "../errors.js";
 import { validateRecordCompletion } from "../domain/record-completion.js";
 
 export async function fileLink(
@@ -71,10 +72,7 @@ export async function prepareRecordSave(
     p.primaryTechnicianRole =
       before.payload.primaryTechnicianRole || "technician";
   if ((!input.overwrite || !before) && (before?.version || 0) !== input.baseVersion)
-    throw fail(
-      409,
-      "Conflito: existe uma edição mais recente no servidor. Seus dados locais foram preservados.",
-    );
+    throw versionConflict();
   if (before?.payload.formRevision === 2 && p.formRevision !== 2)
     throw fail(
       428,

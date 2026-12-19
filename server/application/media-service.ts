@@ -3,7 +3,8 @@ import { canAdminister, type SignatureTarget } from "../../contracts/domain.js";
 
 import type { User } from "../auth.js";
 import { sha } from "../auth.js";
-import { fail, insert, stamp, type DB } from "../relational-utils.js";
+import { insert, stamp, type DB } from "../relational-utils.js";
+import { fail } from "../errors.js";
 import { pool } from "../db.js";
 import {
   insertMediaMetadata,

@@ -1,4 +1,4 @@
-import { fail } from "./relational-utils.js";
+import { fail } from "./errors.js";
 
 export function concurrencySetting(name: string, fallback = 1): number {
   const value = process.env[name];

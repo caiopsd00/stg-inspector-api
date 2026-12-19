@@ -6,9 +6,10 @@ import {
   partByCode,
   saveCatalog,
 } from "../repositories/catalog-repository.js";
+import { lastEquipmentReports } from "../repositories/equipment-reports.js";
 import { canAdminister, type CatalogKind } from "../../contracts/domain.js";
 import type { User } from "../auth.js";
-import { fail } from "../relational-utils.js";
+import { fail } from "../errors.js";
 import {
   assertCatalogSave,
   catalogWithPermissions,
@@ -25,12 +26,18 @@ export function listCatalogItems(kind: CatalogKind, user: User) {
     await db.query(
       "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
     );
-    return catalogWithPermissions(
+    const items = await catalogWithPermissions(
       db,
       kind,
       await catalogItems(db, kind, { activeOnly: true }),
       user,
     );
+    if (kind !== "equipment") return items;
+    const reports = await lastEquipmentReports(db);
+    return items.map((item) => ({
+      ...item,
+      lastReports: reports.get(item.id) || [],
+    }));
   });
 }
 
@@ -54,8 +61,11 @@ export async function saveCatalogItem(
       input.mutationId,
       hash,
     );
-    if (receipt)
-      return (await catalogWithPermissions(db, kind, [receipt], user))[0];
+    if (receipt) {
+      const item =
+        receipt.response ?? (await catalogItems(db, kind, { id }))[0];
+      return (await catalogWithPermissions(db, kind, [item], user))[0];
+    }
     const saved = await saveCatalog(db, kind, id, input, user.id);
     await saveReceipt(db, user.id, input.mutationId, hash, saved);
     return (await catalogWithPermissions(db, kind, [saved], user))[0];
@@ -77,7 +87,13 @@ export async function archiveCatalogItem(
     const receipt = await receiptFor<
       Awaited<ReturnType<typeof archiveCatalog>>
     >(db, user.id, input.mutationId, hash);
-    if (receipt) return receipt;
+    if (receipt)
+      return (
+        receipt.response ?? {
+          ok: true,
+          version: (await catalogItems(db, kind, { id }))[0].version,
+        }
+      );
     const result = await archiveCatalog(
       db,
       kind,

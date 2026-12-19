@@ -1,6 +1,6 @@
 import { z } from "zod";
-export const fail = (status: number, message: string) =>
-  Object.assign(Error(message), { status });
+import { fail } from "./errors.js";
+
 export type DB = { query: (...args: any[]) => Promise<any> };
 // Names passed to these helpers are code-owned, never request parameters.
 export async function insert(

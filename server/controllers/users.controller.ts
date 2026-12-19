@@ -9,7 +9,7 @@ import {
   setUserActive,
   updateUserAndTechnician,
 } from "../application/users-service.js";
-import { fail } from "../relational-utils.js";
+import { fail } from "../errors.js";
 import { idSchema } from "../validation.js";
 
 function requireAdmin(req: Request, action = "consultar") {

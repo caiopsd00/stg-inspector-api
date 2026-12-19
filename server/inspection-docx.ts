@@ -16,6 +16,7 @@ import {
   templateInspectionSections,
 } from "../contracts/inspection-template.js";
 import {
+  type Day,
   dayPeriods,
   dayTotals,
   formatDuration,
@@ -622,20 +623,32 @@ function documentParagraph(
   return `<w:p><w:pPr>${bold ? "<w:keepNext/>" : ""}${pageBreak ? "<w:pageBreakBefore/>" : ""}<w:spacing w:before="${before}" w:after="120"/>${center ? '<w:jc w:val="center"/>' : ""}</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>${bold ? "<w:b/>" : ""}<w:sz w:val="20"/></w:rPr><w:t xml:space="preserve">${normalizeText(text)}</w:t></w:r></w:p>`;
 }
 
+const pendingTotals =
+  "Totais não calculados: cronograma incompleto ou inválido.";
+
+// A draft may be incomplete and a finalized record may predate a rule.
+function savedDayTotals(day: Day) {
+  try {
+    return dayTotals(day);
+  } catch {
+    return null;
+  }
+}
+
 function scheduleSectionXml(inspection: Inspection) {
   const days = (inspection.days || []).filter(hasDayData);
   const vehicle = inspection.vehicleSnapshot;
-  const total = days.reduce(
-    (sum, day) => {
-      const current = dayTotals(day);
-      return {
-        work: sum.work + current.work,
-        travel: sum.travel + current.travel,
-        km: sum.km + current.km,
-      };
-    },
-    { work: 0, travel: 0, km: 0 },
-  );
+  const dayTotalsList = days.map(savedDayTotals);
+  const total = dayTotalsList.every(Boolean)
+    ? dayTotalsList.reduce<{ work: number; travel: number; km: number }>(
+        (sum, current) => ({
+          work: sum.work + current!.work,
+          travel: sum.travel + current!.travel,
+          km: sum.km + current!.km,
+        }),
+        { work: 0, travel: 0, km: 0 },
+      )
+    : null;
   return [
     ...(vehicle
       ? [
@@ -661,7 +674,7 @@ function scheduleSectionXml(inspection: Inspection) {
         ]
       : []),
     ...days.flatMap((day, index) => {
-      const totals = dayTotals(day);
+      const totals = dayTotalsList[index];
       const date = new Date(`${day.date}T12:00:00`);
       const label = Number.isNaN(date.getTime())
         ? day.date
@@ -691,7 +704,9 @@ function scheduleSectionXml(inspection: Inspection) {
             ),
         ),
         documentParagraph(
-          `Resumo do dia: Trabalho líquido ${formatDuration(totals.work)} · Deslocamento líquido ${formatDuration(totals.travel)} · Quilometragem total ${totals.km}`,
+          totals
+            ? `Resumo do dia: Trabalho líquido ${formatDuration(totals.work)} · Deslocamento líquido ${formatDuration(totals.travel)} · Quilometragem total ${totals.km}`
+            : `Resumo do dia: ${pendingTotals}`,
           { bold: true },
         ),
       ];
@@ -703,7 +718,9 @@ function scheduleSectionXml(inspection: Inspection) {
             bold: true,
           }),
           documentParagraph(
-            `Trabalho líquido: ${formatDuration(total.work)} · Deslocamento líquido: ${formatDuration(total.travel)} · Quilometragem total: ${total.km}. Pausas já descontadas.`,
+            total
+              ? `Trabalho líquido: ${formatDuration(total.work)} · Deslocamento líquido: ${formatDuration(total.travel)} · Quilometragem total: ${total.km}. Pausas já descontadas.`
+              : pendingTotals,
           ),
         ]
       : []),

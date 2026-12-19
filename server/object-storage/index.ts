@@ -35,6 +35,11 @@ export class RoutedStorage implements ObjectStorage {
   async delete(key: string): Promise<void> {
     for (const backend of new Set(this.readBackends)) await backend.delete(key);
   }
+
+  async deleteUnused(folder: string, since: Date): Promise<void> {
+    for (const backend of new Set([this.writeBackend, ...this.readBackends]))
+      await backend.deleteUnused?.(folder, since);
+  }
 }
 
 let cached: { signature: string; storage: ObjectStorage } | undefined;

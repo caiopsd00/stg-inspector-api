@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: brlift_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tipos e build
+        run: npm run build
+      - name: Testes
+        run: npm test
+      - name: Testes de integração
+        run: npm run test:integration
+        env:
+          DATABASE_URL: postgres://postgres@localhost:5432/brlift_test
+          STORAGE_DIR: /tmp/brlift-storage
+      - name: Segredos no repositório
+        run: npm run security:check

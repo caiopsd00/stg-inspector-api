@@ -1,5 +1,6 @@
 import { createApp } from "./app.js";
 import { pool } from "./db.js";
+import { scheduleMaintenance } from "./maintenance.js";
 import { assertStorageReady } from "./object-storage/index.js";
 
 async function start() {
@@ -9,6 +10,7 @@ async function start() {
     "0.0.0.0",
     () => console.log("BR LIFT API pronta."),
   );
+  scheduleMaintenance();
   for (const signal of ["SIGTERM", "SIGINT"])
     process.on(signal, () =>
       server.close(() => pool.end().then(() => process.exit())),

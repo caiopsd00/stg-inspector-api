@@ -136,6 +136,33 @@ test("volume local é verificado sem deixar arquivos de teste e sem sobrescrever
   }
 });
 
+test("limpeza apaga só arquivos sem uso da pasta indicada", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "brlift-unused-"));
+  try {
+    const local = new LocalStorage(dir);
+    const storage = new RoutedStorage(local, [local]);
+    const since = new Date("2026-01-31");
+    await storage.deleteUnused("documents", since);
+    const old = new Date("2026-01-01");
+    const recent = new Date("2026-02-01");
+    for (const [key, used, created] of [
+      ["documents/pdf-v1/unused.pdf", old, old],
+      ["documents/pdf-v1/read.pdf", recent, old],
+      ["documents/pdf-v2/new.pdf", old, recent],
+      ["media/photo", old, old],
+    ] as const) {
+      await storage.save(key, Buffer.from("x"));
+      await fs.utimes(path.join(dir, key), used, created);
+    }
+    await storage.deleteUnused("documents", since);
+    assert.deepEqual(await fs.readdir(path.join(dir, "documents/pdf-v1")), ["read.pdf"]);
+    assert.deepEqual(await fs.readdir(path.join(dir, "documents/pdf-v2")), ["new.pdf"]);
+    assert.deepEqual(await fs.readdir(path.join(dir, "media")), ["photo"]);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 function reportEntry(id: string): Entry {
   const payload = newReport();
   payload.reasons = [
@@ -454,6 +481,25 @@ test("PDF de atendimento em andamento preserva horários parciais e não inventa
   assert.match(text, /Totais não calculados: cronograma incompleto ou inválido/);
   assert.doesNotMatch(text, /Trabalho 0h00min/);
   assert.deepEqual(entry, before);
+});
+
+test("PDF de atendimento finalizado antes de uma regra nova sai com os horários salvos", async () => {
+  const entry = { ...reportEntry(randomUUID()), status: "finalized" as const };
+  const report = newReport();
+  const period = { pauseMinutes: "0", odometerStart: "", odometerEnd: "" };
+  report.days = [{
+    ...newDay("first"), date: "2026-10-09",
+    periods: [
+      { ...period, id: "ida", kind: "outbound" as const, start: "01:01", end: "03:03" },
+      { ...period, id: "trabalho", kind: "work" as const, start: "01:01", end: "02:02" },
+    ],
+  }];
+  entry.payload = report;
+  const text = pdfTextOperators(await createReportPdf(entry, fakeCloud().storage)).join(" ");
+  assert.match(text, /03:03/);
+  assert.match(text, /Finalizado/);
+  assert.match(text, /Totais não calculados: cronograma incompleto ou inválido/);
+  assert.doesNotMatch(text, /RASCUNHO/);
 });
 
 test("PDF preserva descrição do motivo antes do serviço, mesmo em históricos com textos iguais", async () => {

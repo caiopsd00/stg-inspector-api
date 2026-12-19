@@ -8,7 +8,8 @@ import {
 } from "../contracts/domain.js";
 import { hashPassword, verifyPassword } from "./auth.js";
 import { transaction } from "./db.js";
-import { audit, fail, type DB } from "./relational-utils.js";
+import { audit, type DB } from "./relational-utils.js";
+import { fail } from "./errors.js";
 
 const fields = z.object({
   name: z.string().trim().min(1, "Informe o nome.").max(300),
@@ -166,7 +167,7 @@ export async function updateUserAndTechnician(
             user.password_hash,
           ))
         )
-          throw fail(401, "Senha atual incorreta.");
+          throw fail(401, "Senha atual incorreta.", "WRONG_PASSWORD");
       }
       if (
         (!input.email && (user.email || input.password)) ||
@@ -220,7 +221,7 @@ export async function updateUserAndTechnician(
       return { user: updated, technician };
     });
   } catch (error: any) {
-    if (error.code === "23505") throw fail(409, "E-mail ou CPF já cadastrado.");
+    if (error.code === "23505") throw fail(409, "E-mail ou CPF já cadastrado.", "ALREADY_REGISTERED");
     throw error;
   }
 }
@@ -319,7 +320,7 @@ export async function createUserAndTechnician(
       return { user, technician };
     });
   } catch (error: any) {
-    if (error.code === "23505") throw fail(409, "E-mail ou CPF já cadastrado.");
+    if (error.code === "23505") throw fail(409, "E-mail ou CPF já cadastrado.", "ALREADY_REGISTERED");
     throw error;
   }
 }

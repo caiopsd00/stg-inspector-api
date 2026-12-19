@@ -5,7 +5,8 @@ import {
   readingIssue,
   validateSchedule,
 } from "../../contracts/domain.js";
-import { date, fail, year } from "../relational-utils.js";
+import { date, year } from "../relational-utils.js";
+import { fail } from "../errors.js";
 
 export function normalizeInspection(inspection: Inspection, keepEmptyDays = false) {
   if (

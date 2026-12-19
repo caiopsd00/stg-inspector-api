@@ -9,7 +9,6 @@ import {
 } from "../../contracts/domain.js";
 import {
   type DB,
-  fail,
   upsert,
   nullable,
   year,
@@ -17,6 +16,7 @@ import {
   textNAColumns,
   audit,
 } from "../relational-utils.js";
+import { fail } from "../errors.js";
 export const catalogTables = {
   clients: "clients",
   technicians: "technicians",
@@ -50,6 +50,12 @@ export async function catalogItems(
           )
         ).rows
       : [];
+  const codesByPart = new Map<string, any[]>();
+  for (const c of codes) {
+    const list = codesByPart.get(c.part_id);
+    if (list) list.push(c);
+    else codesByPart.set(c.part_id, [c]);
+  }
   return rows.map((r: any) => ({
     id: r.id,
     kind,
@@ -79,8 +85,8 @@ export async function catalogItems(
         : kind === "parts"
           ? {
               supplier: r.supplier,
-              codeHistory: codes
-                .filter((c: any) => c.part_id === r.id && c.code !== r.code)
+              codeHistory: (codesByPart.get(r.id) ?? [])
+                .filter((c: any) => c.code !== r.code)
                 .map((c: any) => c.code),
             }
           : kind === "vehicles"

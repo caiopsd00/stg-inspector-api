@@ -9,6 +9,7 @@ import { pool, transaction } from "../server/db.js";
 import { migrate } from "../server/migrate.js";
 import { recordUpdatedDay } from "../contracts/record-search.js";
 import { hashPassword } from "../server/auth.js";
+import { trimReceipts } from "../server/repositories/sync-receipt-repository.js";
 import { uploadMedia } from "../server/application/media-service.js";
 import { newReport, newDay, dayTotals } from "../contracts/domain.js";
 import {
@@ -172,6 +173,14 @@ test(
       assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
       return pdf;
     }
+    // Inspection PDF needs LibreOffice; the DOCX proves the same document is allowed.
+    async function inspectionDocx(url: string) {
+      const res = await fetch(base + url + "/document/docx", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      assert.equal(res.status, 200, res.ok ? undefined : await res.text());
+      assert.equal(Buffer.from(await res.arrayBuffer()).subarray(0, 2).toString(), "PK");
+    }
     try {
       await call("/api/reports", undefined, "GET", 401);
       const auth = await call("/api/auth/login", { email, password });
@@ -305,12 +314,13 @@ test(
         password: newProfilePassword,
       };
       await call("/api/profile", { ...profileEdit, role: "admin" }, "PUT", 422);
-      await call(
+      const wrongPassword = await call(
         "/api/profile",
         { ...profileEdit, currentPassword: "senha-incorreta" },
         "PUT",
         401,
       );
+      assert.equal(wrongPassword.code, "WRONG_PASSWORD");
       const updatedProfile = await call("/api/profile", profileEdit, "PUT");
       assert.equal(updatedProfile.user.role, "technician");
       assert.equal(updatedProfile.technician.identifier, newProfileCpf);
@@ -574,6 +584,23 @@ test(
         await call("/api/media", { dataUrl, name: "foto.png" }, "POST", 201)
       ).media;
       await scenario(
+        "foto de 50 MP acima do antigo limite é aceita e pode ficar no cache do navegador",
+        async () => {
+          const tile = await sharp(crypto.randomBytes(512 * 512 * 3), {
+            raw: { width: 512, height: 512, channels: 3 },
+          }).png().toBuffer();
+          const photo = await sharp({
+            create: { width: 8160, height: 6120, channels: 3, background: "#888" },
+          }).composite([{ input: tile, tile: true }]).jpeg({ quality: 50 }).toBuffer();
+          assert.ok(photo.length > 14 * 1024 * 1024 && photo.length < 25 * 1024 * 1024, String(photo.length));
+          const { media } = await call("/api/media", { dataUrl: "data:image/jpeg;base64," + photo.toString("base64"), name: "50mp.jpg" }, "POST", 201);
+          assert.deepEqual([media.width, media.height], [3200, 2400]);
+          const image = await fetch(base + media.uri, { headers: { Authorization: "Bearer " + token } });
+          assert.match(image.headers.get("cache-control") || "", /^private, max-age=\d+/);
+          assert.equal(image.headers.get("vary"), "Origin");
+        },
+      );
+      await scenario(
         "falha no cadastro da mídia limpa o arquivo temporário",
         async () => {
           const uniqueImage = await sharp({
@@ -830,7 +857,7 @@ test(
             };
             const saved = (await call(url, changed, "PUT")).item;
             if (kind === "reports") await reportPdf(url);
-            else await call(url + "/document/pdf", undefined, "GET", 422);
+            else await inspectionDocx(url);
             await call(url, {
               ...changed, status: "finalized", saveIntent: "finalize", baseVersion: saved.version, mutationId: crypto.randomUUID(),
             }, "PUT", 422);
@@ -1049,10 +1076,7 @@ test(
             const initial = (await call(url, body, "PUT")).item;
             assert.equal(initial.payload.days[0].periods[0].end, "01:00");
             if (kind === "reports") await reportPdf(url);
-            else {
-              const rejected = await call(url + "/document/pdf", undefined, "GET", 422);
-              assert.match(JSON.stringify(rejected), /23:59/);
-            }
+            else await inspectionDocx(url);
             period.end = "23:59";
             payload.days.push({
               ...newDay("second"),
@@ -1534,18 +1558,20 @@ test(
         "PUT",
         409,
       );
-      await call(
+      const conflict = await call(
         "/api/reports/" + id,
         { ...input, mutationId: crypto.randomUUID() },
         "PUT",
         409,
       );
-      await call(
+      assert.equal(conflict.code, "RECORD_VERSION_CONFLICT");
+      const duplicated = await call(
         "/api/reports/" + crypto.randomUUID(),
         { ...input, mutationId: crypto.randomUUID() },
         "PUT",
         409,
       );
+      assert.equal(duplicated.code, "ALREADY_REGISTERED");
       const update = {
         ...input,
         baseVersion: 1,
@@ -1605,6 +1631,42 @@ test(
       assert.equal(overwrite.item.version, legacy.item.version + 1);
       assert.equal(overwrite.item.payload.observations, "Vazamento hidráulico " + tag);
       assert.ok((await call("/api/reports?q=" + encodeURIComponent("hidraulico " + tag))).items.some((row: any) => row.id === legacyId));
+      // Client names come from the catalog: a rename reaches the search at once.
+      const searchByClient = async () => (await call("/api/reports?q=renomeado" + tag)).items.some((row: any) => row.id === legacyId);
+      assert.equal(await searchByClient(), false);
+      await pool.query("UPDATE clients SET name=name||$2 WHERE id=$1", [overwrite.item.clientId, " renomeado" + tag]);
+      assert.equal(await searchByClient(), true);
+      await pool.query("UPDATE clients SET name=replace(name,$2,'') WHERE id=$1", [overwrite.item.clientId, " renomeado" + tag]);
+      // Pages joined together equal the full list, whatever the filter or order.
+      for (const query of ["", "clientId=" + clientId, "technicianId=" + aux, "status=draft", "q=" + encodeURIComponent("hidraulico " + tag), "q=" + tag.slice(0, 8)]) {
+        const full = (await call("/api/reports?" + query)).items;
+        assert.ok(full.length);
+        for (const sort of ["newest", "oldest"]) {
+          const paged: any[] = [];
+          let cursor = "";
+          do {
+            const page = await call(`/api/reports?${query}&limit=2&sort=${sort}` + (cursor && "&cursor=" + encodeURIComponent(cursor)));
+            assert.ok(page.items.length <= 2);
+            if (!cursor)
+              assert.deepEqual(page.totals, Object.fromEntries(["draft", "finalized"].map((status) => [status, full.filter((row: any) => row.status === status).length])));
+            paged.push(...page.items);
+            cursor = page.nextCursor;
+          } while (cursor);
+          assert.deepEqual(paged, sort === "newest" ? full : full.toReversed());
+        }
+      }
+      // After 30 days only the copy of the answer goes; a late retry is still recognized.
+      const lateId = crypto.randomUUID();
+      const late = { ...input, status: "draft", saveIntent: "draft", number: "LATE-" + tag,
+        overwrite: true, baseVersion: 0, mutationId: crypto.randomUUID(), payload: legacyPayload };
+      const applied = (await call("/api/reports/" + lateId, late, "PUT")).item;
+      const newer = (await call("/api/reports/" + lateId, { ...late, mutationId: crypto.randomUUID(), payload: { ...legacyPayload, observations: "Mais recente" } }, "PUT")).item;
+      await trimReceipts(pool);
+      assert.deepEqual((await call("/api/reports/" + lateId, late, "PUT")).item, applied);
+      await pool.query("UPDATE sync_receipts SET created_at=now()-interval '31 days' WHERE mutation_id=$1", [late.mutationId]);
+      assert.equal(await trimReceipts(pool), 1);
+      assert.deepEqual((await call("/api/reports/" + lateId, late, "PUT")).item, newer);
+      await call("/api/reports/" + lateId, { ...late, number: "Outro" }, "PUT", 409);
       // A person already in a historical team remains usable after catalog deactivation.
       await call(
         "/api/catalog/technicians/" + aux,
@@ -1754,7 +1816,7 @@ test(
               mutationId: crypto.randomUUID(),
             }, "PUT", 422);
             assert.match(rejected.error, /KM não pode retroceder/);
-            assert.match((await call(url + "/document/pdf", undefined, "GET", 422)).error, /KM não pode retroceder/);
+            await inspectionDocx(url);
           };
           await assertKmBlocksCompletion(draft.version);
           const saved = (await call(url, {

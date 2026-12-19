@@ -14,6 +14,9 @@ export const mediaController = {
   async get(req: Request, res: Response) {
     const id = z.string().uuid().parse(req.params.id);
     const media = await authorizedMedia(req.user!, id);
+    // The bytes behind an ID never change. One week bounds how long a browser
+    // keeps a photo after its user loses access to the record.
+    res.setHeader("Cache-Control", "private, max-age=604800, immutable");
     res.type(media.mime).send(media.bytes);
   },
 };

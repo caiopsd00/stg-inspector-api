@@ -377,7 +377,8 @@ test(
             ),
           );
           const approved = (await call(tech, `/${kind}/${id}`)).item;
-          await call(tech, `/${kind}/${id}/document/docx`, undefined, "GET", 422);
+          const docx = await call(tech, `/${kind}/${id}/document/docx`);
+          assert.equal(Buffer.from(docx).subarray(0, 2).toString(), "PK");
           await call(tech, "/media/" + media.id);
           const removed = (
             await call(tech, `/${kind}/${id}`, {
@@ -414,6 +415,67 @@ test(
         assert.equal((await call(admin, `/${kind}/${id}`)).item.id, id);
         assert.equal((await call(hybrid, `/${kind}/${id}`)).item.id, id);
       }
+      // Choosing an equipment shows its last finalized report to any technician.
+      const lastReports = async () =>
+        (await call(tech, "/catalog/equipment")).items.find(
+          (i: any) => i.id === equipment.id,
+        ).lastReports;
+      assert.deepEqual(await lastReports(), [], "Rascunhos não contam");
+      const finalize = async (pendings: string[]) => {
+        const input = recordInput("reports");
+        const id = uuid();
+        const { item } = await call(other, `/reports/${id}`, {
+          ...input,
+          status: "finalized",
+          saveIntent: "finalize",
+          payload: {
+            ...newReport(),
+            equipment: equipment.data,
+            concluded: "Não",
+            released: "Sim",
+            photosSent: "Não",
+            technicianSignature: media,
+            clientSignature: media,
+            reasons: pendings.map((pending, i) => ({
+              id: uuid(),
+              description: `Motivo ${i + 1}`,
+              pending,
+              services: [
+                { id: uuid(), description: "Serviço", notes: "", photos: [] },
+              ],
+            })),
+          },
+        });
+        return item;
+      };
+      const oldest = await finalize(["Pendência antiga"]);
+      const previous = await finalize([""]);
+      const last = await finalize(["Trocar mangueira", " \n", "Rever freio "]);
+      const listed = await lastReports();
+      assert.deepEqual(
+        listed.map(({ id, number, pendings }: any) => ({ id, number, pendings })),
+        [
+          {
+            id: last.id,
+            number: last.number,
+            pendings: [
+              { reason: "Motivo 1", text: "Trocar mangueira" },
+              { reason: "Motivo 3", text: "Rever freio" },
+            ],
+          },
+          { id: previous.id, number: previous.number, pendings: [] },
+        ],
+      );
+      assert.match(listed[0].date, /^\d{4}-\d{2}-\d{2}$/);
+      // Only that PDF is opened outside the team; the record stays restricted.
+      const lastPdf = await call(tech, `/reports/${last.id}/document/pdf`);
+      assert.equal(Buffer.from(lastPdf).subarray(0, 4).toString(), "%PDF");
+      await call(tech, `/reports/${oldest.id}/document/pdf`, undefined, "GET", 404);
+      await call(tech, `/reports/${last.id}/document/docx`, undefined, "GET", 404);
+      await call(tech, `/reports/${last.id}`, undefined, "GET", 404);
+      assert.ok(
+        !(await call(tech, "/reports")).items.some((i: any) => i.id === last.id),
+      );
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await pool.end();

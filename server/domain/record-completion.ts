@@ -6,7 +6,7 @@ import {
   type Report,
 } from "../../contracts/domain.js";
 import type { Inspection } from "../../contracts/types.js";
-import { fail } from "../relational-utils.js";
+import { fail } from "../errors.js";
 import { validateInspectionCompletion } from "./inspection-rules.js";
 
 export function validateRecordCompletion(

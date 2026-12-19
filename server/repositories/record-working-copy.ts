@@ -5,7 +5,8 @@ import { catalogItems } from "./catalog-repository.js";
 import { readInspections, saveInspection } from "./inspection-repository.js";
 import { readServiceOrders, saveServiceOrder } from "./service-order-repository.js";
 import { recordTables, type RecordKind } from "./record-access.js";
-import { fail, type DB } from "../relational-utils.js";
+import { type DB } from "../relational-utils.js";
+import { fail, versionConflict } from "../errors.js";
 
 type Input = z.infer<typeof recordInput>;
 
@@ -20,7 +21,7 @@ export async function persistWorkingCopy(
   const save = report ? saveServiceOrder : saveInspection;
   const before = (await read(db, { id }))[0];
   if ((!input.overwrite || !before) && (before?.version || 0) !== input.baseVersion)
-    throw fail(409, "Conflito: existe uma edição mais recente no servidor. Seus dados locais foram preservados.");
+    throw versionConflict();
   if (before?.status === "finalized" || input.status !== "draft")
     throw fail(422, "Rascunho indisponível para um registro já finalizado.");
 

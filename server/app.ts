@@ -9,6 +9,7 @@ import { createDocumentsRoutes } from "./routes/documents.routes.js";
 import { createMediaRoutes } from "./routes/media.routes.js";
 import { createRecordsRoutes } from "./routes/records.routes.js";
 import { createUsersRoutes } from "./routes/users.routes.js";
+import { type ErrorCode } from "./errors.js";
 import { httpConfig } from "./http-config.js";
 import { androidBuildHeader, buildNeedsUpdate, readMobileUpdatePolicy, requestUpdateFeature } from "./mobile-updates.js";
 
@@ -23,6 +24,8 @@ export function createApp() {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Frame-Options", "DENY");
+    // Always: a cached photo loaded by <img> (no Origin) must not answer a fetch.
+    res.setHeader("Vary", "Origin");
     const origin = req.headers.origin;
     if (origin && !allowAllOrigins && !origins.includes(origin)) {
       res.status(403).json({ error: "Origem não autorizada." });
@@ -30,7 +33,6 @@ export function createApp() {
     }
     if (origin) {
       res.setHeader("Access-Control-Allow-Origin", origin);
-      res.setHeader("Vary", "Origin");
       res.setHeader("Access-Control-Allow-Credentials", "true");
     }
     res.setHeader(
@@ -71,6 +73,8 @@ export function createApp() {
     authRoutes.publicRoutes,
   );
   app.use("/api", requireAuth);
+  // A 25 MB photo grows by a third as base64; other requests stay smaller.
+  app.use("/api/media", express.json({ limit: "35mb", inflate: false }));
   app.use("/api", express.json({ limit: "16mb", inflate: false }));
   app.use("/api/auth", authRoutes.privateRoutes);
   app.use("/api", (req, res, next) => {
@@ -136,6 +140,7 @@ export function createApp() {
         res.status(409).json({
           error:
             "Número, documento ou código já cadastrado. Use outro valor ou edite o cadastro existente.",
+          code: "ALREADY_REGISTERED" satisfies ErrorCode,
         });
         return;
       }
@@ -159,6 +164,7 @@ export function createApp() {
         error: error.status
           ? error.message
           : "Não foi possível concluir a operação.",
+        ...(error.status && error.code ? { code: error.code } : {}),
       });
     },
   );

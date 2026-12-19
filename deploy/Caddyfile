@@ -1,6 +1,11 @@
 {$DOMAIN} {
     encode zstd gzip
-    request_body {
+    @media path /api/media
+    request_body @media {
+        max_size 35MB
+    }
+    @other not path /api/media
+    request_body @other {
         max_size 16MB
     }
     header {

@@ -77,4 +77,21 @@ export class LocalStorage implements ObjectStorage {
   async delete(key: string): Promise<void> {
     await fs.rm(this.file(key), { force: true });
   }
+
+  async deleteUnused(folder: string, since: Date): Promise<void> {
+    const entries = await fs
+      .readdir(this.file(folder), { recursive: true, withFileTypes: true })
+      .catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return [];
+        throw error;
+      });
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      const file = path.join(entry.parentPath, entry.name);
+      // Reading updates atime; without it, the creation date still counts.
+      const { atimeMs, mtimeMs } = await fs.stat(file);
+      if (Math.max(atimeMs, mtimeMs) < since.getTime())
+        await fs.rm(file, { force: true });
+    }
+  }
 }

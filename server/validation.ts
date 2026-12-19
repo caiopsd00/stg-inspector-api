@@ -71,6 +71,22 @@ export const recordFilter = z.object({
   status: z.enum(["draft", "finalized"]).optional(),
   q: z.string().max(200).optional(),
 });
+// Without `limit` the full list is returned, as installed apps expect.
+export const recordPage = z.object({
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  sort: z.enum(["newest", "oldest"]).default("newest"),
+  cursor: z
+    .string()
+    .max(200)
+    .refine((value) => {
+      const split = value.indexOf("_");
+      return (
+        z.iso.datetime().safeParse(value.slice(0, split)).success &&
+        idSchema.safeParse(value.slice(split + 1)).success
+      );
+    })
+    .optional(),
+});
 const text = z.string().max(20000);
 const media = z.object({
   id: z.string().optional(),

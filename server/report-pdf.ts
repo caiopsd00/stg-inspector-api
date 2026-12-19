@@ -450,15 +450,16 @@ export async function createReportPdf(
     );
 
   const pendingTotals = "Totais não calculados: cronograma incompleto ou inválido.";
+  // Totals need a schedule valid under today's rules. A draft may be incomplete
+  // and a finalized record may predate a rule: show what was saved either way.
   const days = data.days.filter(hasDayData).map((day) => {
-    if (draft) {
-      try {
-        validateSchedule([day], true, data.formRevision === 2);
-      } catch {
-        return { day, canTotal: false };
-      }
+    try {
+      validateSchedule([day], true, data.formRevision === 2);
+      dayTotals(day);
+      return { day, canTotal: true };
+    } catch {
+      return { day, canTotal: false };
     }
-    return { day, canTotal: true };
   });
   section("Cronograma de atendimento", days.length ? 150 : 80);
   if (!days.length)
@@ -491,9 +492,8 @@ export async function createReportPdf(
       if (person) {
         try {
           schedule = participantDay(day, person.technicianId);
-        } catch (error) {
-          if (!draft) throw error;
-          // Preserve independent entries when a draft has a broken reference.
+        } catch {
+          // Preserve independent entries when a schedule has a broken reference.
           schedule = {
             ...day,
             participants: undefined,
@@ -584,7 +584,7 @@ export async function createReportPdf(
       );
     }
   }
-  const total = !draft || (days.length > 0 && days.every(({ canTotal }) => canTotal)) ? days.reduce(
+  const total = days.every(({ canTotal }) => canTotal) && (!draft || days.length > 0) ? days.reduce(
     (sum, { day }) => {
       const current = dayTotals(day);
       return {

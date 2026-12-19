@@ -39,10 +39,9 @@ export async function readServiceOrders(
   db: DB,
   filter: RecordFilter = {},
 ): Promise<Entry[]> {
-  const { rows, children } = await recordRows(db, "reports", filter);
+  const { rows, own: childRows } = await recordRows(db, "reports", filter);
   return rows.map((r: any) => {
-    const own = (t: string) =>
-      children[t].filter((x) => x.service_order_id === r.id);
+    const own = (t: string) => childRows(t, r.id);
     const team = own("service_order_team"),
       files = own("service_order_files");
     const signature = (purpose: string) => {

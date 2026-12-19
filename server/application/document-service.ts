@@ -3,10 +3,12 @@ import { StorageConflictError, StorageNotFoundError, type ObjectStorage } from "
 import { reportTeam, type Entry } from "../../contracts/domain.js";
 import { pool } from "../db.js";
 import { catalogTables, reference } from "../repositories/catalog-repository.js";
-import { fail } from "../relational-utils.js";
+import { fail } from "../errors.js";
 import { documentForRecord } from "../documents.js";
 import { getObjectStorage } from "../object-storage/index.js";
 import { concurrencySetting, createConcurrencyLimit } from "../concurrency.js";
+
+export const DOCUMENT_CACHE = "documents";
 
 type GenerateDocument = (
   item: Entry,
@@ -53,6 +55,7 @@ export function createDocumentService(
 }
 
 // The same authorized snapshot uses the same artifact, regardless of device or converter metadata.
+// When a layout changes, raise its number: otherwise unchanged records keep the old file.
 function pdfStorageKey(item: Entry) {
   const hash = createHash("sha256").update(JSON.stringify(item, (_key, value) =>
     value && typeof value === "object" && !Array.isArray(value)
@@ -60,7 +63,7 @@ function pdfStorageKey(item: Entry) {
       : value,
   )).digest("hex");
   const layout = item.kind === "reports" && item.status === "draft" ? "pdf-v2" : "pdf-v1";
-  return "documents/" + layout + "/" + hash + ".pdf";
+  return DOCUMENT_CACHE + "/" + layout + "/" + hash + ".pdf";
 }
 
 // A working copy keeps raw selections for later editing. A valid-looking ID

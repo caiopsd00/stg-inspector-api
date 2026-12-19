@@ -15,15 +15,19 @@ export async function transaction<T>(
   fn: (db: pg.PoolClient) => Promise<T>,
 ): Promise<T> {
   const db = await pool.connect();
+  let broken: Error | undefined;
   try {
     await db.query("BEGIN");
     const out = await fn(db);
     await db.query("COMMIT");
     return out;
   } catch (error) {
-    await db.query("ROLLBACK");
+    // Keep the original error; a connection that cannot roll back leaves the pool.
+    await db.query("ROLLBACK").catch((rollback: Error) => {
+      broken = rollback;
+    });
     throw error;
   } finally {
-    db.release();
+    db.release(broken);
   }
 }

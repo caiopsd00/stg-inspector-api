@@ -1,7 +1,7 @@
 import type { User } from "../auth.js";
 import { canAdminister, isTechnician } from "../../contracts/domain.js";
 import type { DB } from "../relational-utils.js";
-import { fail } from "../relational-utils.js";
+import { fail } from "../errors.js";
 
 export type RecordKind = "reports" | "inspections";
 export const recordTables = {

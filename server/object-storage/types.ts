@@ -3,6 +3,8 @@ export interface ObjectStorage {
   read(key: string): Promise<Buffer>;
   exists(key: string): Promise<boolean>;
   delete(key: string): Promise<void>;
+  /** Only for files that can be generated again. A cloud bucket uses a lifecycle rule instead. */
+  deleteUnused?(folder: string, since: Date): Promise<void>;
 }
 
 export class StorageNotFoundError extends Error {

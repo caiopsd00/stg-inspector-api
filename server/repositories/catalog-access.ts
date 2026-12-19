@@ -1,7 +1,8 @@
 import type { Catalog, CatalogKind } from "../../contracts/domain.js";
 import { canAdminister } from "../../contracts/domain.js";
 import type { User } from "../auth.js";
-import { fail, type DB } from "../relational-utils.js";
+import { type DB } from "../relational-utils.js";
+import { fail } from "../errors.js";
 import { catalogItems } from "./catalog-repository.js";
 
 export async function latestCatalogCreation(

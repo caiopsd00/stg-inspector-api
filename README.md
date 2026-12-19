@@ -81,6 +81,31 @@ registro para outros profissionais. Após salvar, se não estiver vinculado à e
 não poderá mais consultar ou editar esse registro. Os selecionados passam a vê-lo
 desde o primeiro rascunho salvo, sem depender de finalização ou presença no dia.
 
+Única exceção, somente leitura: ao escolher um equipamento no atendimento, todo
+usuário vê o último atendimento **finalizado** daquela máquina (número, data e
+pendências, em `lastReports` de `/catalog/equipment`) e pode baixar o PDF dele,
+mesmo fora da equipe. A listagem informa os dois mais recentes para que o próprio
+formulário aberto nunca apareça como o último. Consultar ou editar o registro,
+baixar atendimentos anteriores e ver rascunhos continuam restritos à equipe.
+
+`GET /api/reports` e `/api/inspections` aceitam os filtros da tela e paginação:
+`limit` (até 200), `sort` (`newest` ou `oldest`) e `cursor`, que é o `nextCursor`
+da página anterior. A primeira página traz também `totals` por status. Sem `limit`
+a resposta continua sendo a lista completa, da qual os APKs já instalados dependem.
+
+Fotos de até 25 MB e 64 megapixels chegam sem compressão prévia; a API é quem as
+reduz, uma única vez, para 3200 px. O limite de corpo do Caddy (`deploy/Caddyfile`)
+e o do Express em `/api/media` acompanham esse valor. O navegador pode guardar
+cada foto por uma semana, inclusive de quem perder o acesso nesse período.
+
+`sync_receipts` reconhece reenvios do mesmo salvamento. Após 30 dias a API apaga
+a cópia da resposta, que é quase todo o espaço, e mantém a identificação do envio.
+
+Documentos (PDF/DOCX) não aplicam regras de preenchimento: elas valem só ao
+finalizar. O download confere permissão e o formato dos dados salvos. Rascunho
+sai identificado; um registro finalizado antes de uma regra nova sai com os dados
+salvos e, se o cronograma não fechar, com "Totais não calculados".
+
 Em clientes, veículos, equipamentos, peças e locadoras, técnicos podem criar e
 editar somente o último cadastro que eles próprios criaram **de cada tipo**;
 não podem excluir. Criar o próximo revoga a edição do anterior; editar não muda
@@ -139,25 +164,34 @@ Na pasta stg-inspector-mobile:
 
 EXPO_PUBLIC_API_URL: http://10.0.2.2:3333/api no emulador Android; no celular,
 http://IP-DO-COMPUTADOR:3333/api. Primeiro login requer internet.
-Consulte o README mobile para development build/Expo Go SDK 54 e APK.
+Consulte o README mobile para development build, Expo Go e APK.
 
 ## Modelo relacional novo
 
-SQL: database/001_relational.sql. Mapa de dados na documentação local.
+SQL: `database/*.sql`, aplicadas em ordem; a pasta é a fonte do modelo atual.
 
 Clientes, técnicos, equipamentos, peças, atendimentos, equipe, serviços,
 peças usadas/solicitadas, cronograma, inspeções, respostas e arquivos têm
-tabelas próprias com chaves estrangeiras. Datas, horários, números e booleanos
-não ficam em JSON. Ausência, zero e N/A são distintos.
+tabelas próprias com chaves estrangeiras. Ausência, zero e N/A são distintos.
+Não existem tabelas genéricas catalog/records.
 
-Não existem tabelas genéricas catalog/records. JSONB fica somente na auditoria
-e nos recibos idempotentes de sincronização. O JSON enviado pela API é um DTO
-montado por consultas relacionais, não um documento persistido.
+JSONB aparece em três lugares: auditoria, recibos de sincronização e
+`working_copy`, a cópia de trabalho do registro. Salvar como está aceita
+formulário incompleto, que não caberia nas colunas com constraints; por isso o
+conteúdo fica em `working_copy` até o registro passar pela validação. Enquanto
+ela existe, é a versão válida: leitura, filtros e totais usam a cópia, não as
+colunas.
 
-O primeiro profissional é Técnico; os demais podem ser Técnico ou Auxiliar.
-O filtro considera a equipe inteira. Snapshots em colunas preservam nomes,
-documentos, equipamento e peças do relatório histórico. KM e horímetros
-pertencem ao atendimento, nunca ao cadastro permanente do equipamento.
+Qualquer profissional da equipe pode ser Técnico ou Auxiliar, inclusive o
+primeiro. O filtro considera a equipe inteira. Nome e CPF/CNPJ de cliente
+e profissionais são sempre os do cadastro atual, por ID, inclusive em registros
+finalizados (as colunas com o valor da época continuam gravadas, mas não são
+exibidas). Equipamento, veículo e peças mantêm os dados do momento da gravação. KM e horímetros pertencem ao atendimento, nunca ao cadastro
+permanente do equipamento.
+
+Web e mobile gravam com `overwrite`: a última gravação prevalece, mesmo que
+outra pessoa tenha salvo no intervalo. A versão substituída não é mesclada.
+Sem `overwrite`, uma versão desatualizada recebe 409 `RECORD_VERSION_CONFLICT`.
 Nos formulários atuais, o cronograma registra KM inicial e final por período
 (valor, inclusive zero, ou N/A). Leituras diárias antigas continuam disponíveis
 como histórico. O cronograma da inspeção é individual. Horímetros ficam em
@@ -232,6 +266,20 @@ E2E com Chrome instalado e web na pasta irmã:
 Alternativa: Chromium do Playwright. WEB_REPO altera o diretório web.
 QA nunca cria usuários no banco de uso.
 
+O GitHub Actions (.github/workflows/ci.yml) roda build, testes, integração num
+PostgreSQL próprio e a checagem de segredos a cada push na main e em pull requests.
+
+## Contratos compartilhados
+
+As regras e tipos usados pelos três projetos ficam em contracts/. Web e mobile
+recebem cópias idênticas (stg-system-web/src/contracts e
+stg-inspector-mobile/src/contracts/shared); edite só aqui e copie com:
+
+    npm run contracts:sync
+
+`npm run contracts:check` acusa cópia divergente sem alterar nada. Os dois
+comandos esperam os repositórios irmãos na mesma pasta e ignoram os ausentes.
+
 ## Usuários e operação
 
     USER_ROLE=technician npm run create:user
@@ -285,8 +333,9 @@ docker compose --env-file .env.production -f compose.production.yml up -d --no-d
 
 Use `compose.production.yml` com PostgreSQL e arquivos nos volumes locais da VPS.
 O piloto não exige armazenamento externo, conta Google ou rotina de backup.
-Fotos e assinaturas ficam privadas e são lidas somente pela API autenticada;
-os PDFs são gerados sob demanda, sem guardar cópias duplicadas em disco.
+Fotos e assinaturas ficam privadas e são lidas somente pela API autenticada.
+Os PDFs são gerados sob demanda e ficam em cache no mesmo volume; a API apaga os
+que passaram 30 dias sem uso, e eles são gerados de novo quando pedidos.
 
 O Compose limita API/LibreOffice a 1536 MiB, PostgreSQL a 768 MiB e web/Caddy
 a 128 MiB cada. São tetos, não memória reservada. A API processa um documento

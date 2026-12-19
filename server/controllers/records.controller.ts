@@ -2,7 +2,8 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 
 import { listRecords, saveEntry } from "../application/record-service.js";
-import { fail } from "../relational-utils.js";
+import { pageRecords } from "../application/record-workflow.js";
+import { fail } from "../errors.js";
 import { pool } from "../db.js";
 import { recordTables } from "../repositories/record-access.js";
 import {
@@ -11,6 +12,7 @@ import {
   kinds,
   recordFilter,
   recordInput,
+  recordPage,
   reportSchema,
   workingInspectionSchema,
   workingReportSchema,
@@ -20,7 +22,16 @@ export const recordsController = {
   async list(req: Request, res: Response) {
     const kind = kinds.parse(req.params.kind);
     const filter = recordFilter.parse(req.query);
-    res.json({ items: await listRecords(kind, req.user!, filter) });
+    const { limit, sort, cursor } = recordPage.parse(req.query);
+    res.json(
+      limit
+        ? await pageRecords(kind, req.user!, filter, {
+            limit,
+            cursor,
+            oldestFirst: sort === "oldest",
+          })
+        : { items: await listRecords(kind, req.user!, filter) },
+    );
   },
   async get(req: Request, res: Response) {
     const kind = kinds.parse(req.params.kind);
