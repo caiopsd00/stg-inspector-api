@@ -19,11 +19,15 @@ export function matchesRecordSearch(searchText: string, query: string) {
   return query.trim().split(/\s+/).map(searchable).filter(Boolean).every((word) => searchText.includes(word));
 }
 
+// Creating a formatter takes milliseconds on Android, and lists call this for
+// every record: keep a single one.
+const dayFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
 export function recordUpdatedDay(timestamp?: string) {
   const date = new Date(timestamp || "");
   if (Number.isNaN(date.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
-  }).formatToParts(date);
+  const parts = dayFormat.formatToParts(date);
   return ["year", "month", "day"].map((type) => parts.find((part) => part.type === type)?.value).join("-");
 }

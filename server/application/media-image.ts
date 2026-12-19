@@ -68,3 +68,22 @@ export async function prepareMediaImage(dataUrl: string) {
   const { width, height } = await sharp(bytes).metadata();
   return { bytes, mime, width, height };
 }
+
+// Documents show photos at most 5.8 inches wide, so this keeps about 280 dpi.
+// The stored photo stays as it is; only the copy inside the document is lighter.
+const DOCUMENT_PIXELS = 1600;
+
+export async function documentImage(bytes: Buffer) {
+  // A damaged old photo still goes into the document, as far as it can be read.
+  const image = sharp(bytes, { limitInputPixels: 40_000_000, failOn: "none" });
+  const { format, width, height } = await image.metadata();
+  // PNG files are signatures and drawings: small, and worse when compressed.
+  if (format !== "jpeg" || Math.max(width, height) <= DOCUMENT_PIXELS)
+    return { bytes, width, height };
+  const { data, info } = await image
+    .rotate()
+    .resize({ width: DOCUMENT_PIXELS, height: DOCUMENT_PIXELS, fit: "inside" })
+    .jpeg({ quality: 80 })
+    .toBuffer({ resolveWithObject: true });
+  return { bytes: data, width: info.width, height: info.height };
+}

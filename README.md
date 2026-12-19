@@ -97,6 +97,9 @@ Fotos de até 25 MB e 64 megapixels chegam sem compressão prévia; a API é que
 reduz, uma única vez, para 3200 px. O limite de corpo do Caddy (`deploy/Caddyfile`)
 e o do Express em `/api/media` acompanham esse valor. O navegador pode guardar
 cada foto por uma semana, inclusive de quem perder o acesso nesse período.
+O APK a partir do build 11 já envia a foto em 3200 px, para subir mais rápido.
+No PDF e no DOCX entra uma cópia de até 1600 px, do mesmo tamanho na página; a
+foto guardada não muda.
 
 `sync_receipts` reconhece reenvios do mesmo salvamento. Após 30 dias a API apaga
 a cópia da resposta, que é quase todo o espaço, e mantém a identificação do envio.

@@ -1,5 +1,5 @@
 import PDFDocument from "pdfkit";
-import sharp from "sharp";
+import { documentImage } from "./application/media-image.js";
 import { brandColors, brandLogo, brandAspectRatio } from "./brand.js";
 import { mediaStorageKey } from "./object-storage/index.js";
 import type { ObjectStorage } from "./object-storage/types.js";
@@ -301,16 +301,15 @@ export async function createReportPdf(
     if (!media?.uri) return;
     const match = /^\/api\/media\/([a-f0-9-]{36})$/.exec(media.uri);
     if (!match) return;
-    const bytes = await storage.read(mediaStorageKey(match[1]));
-    const dimensions = await sharp(bytes, {
-      limitInputPixels: 40000000,
-    }).metadata();
-    const scale = Math.min(
-      box.width / dimensions.width!,
-      box.height / dimensions.height!,
+    const { bytes, ...dimensions } = await documentImage(
+      await storage.read(mediaStorageKey(match[1])),
     );
-    const imageWidth = dimensions.width! * scale;
-    const imageHeight = dimensions.height! * scale;
+    const scale = Math.min(
+      box.width / dimensions.width,
+      box.height / dimensions.height,
+    );
+    const imageWidth = dimensions.width * scale;
+    const imageHeight = dimensions.height * scale;
     ensure(imageHeight + 28);
     const y = doc.y;
     doc.image(bytes, MARGIN + (width - imageWidth) / 2, y + 12, {

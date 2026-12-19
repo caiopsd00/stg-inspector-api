@@ -9,6 +9,7 @@ import { getObjectStorage } from "../object-storage/index.js";
 import { concurrencySetting, createConcurrencyLimit } from "../concurrency.js";
 
 export const DOCUMENT_CACHE = "documents";
+const PDF_LAYOUT = "pdf-v3";
 
 type GenerateDocument = (
   item: Entry,
@@ -62,8 +63,7 @@ function pdfStorageKey(item: Entry) {
       ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]))
       : value,
   )).digest("hex");
-  const layout = item.kind === "reports" && item.status === "draft" ? "pdf-v2" : "pdf-v1";
-  return DOCUMENT_CACHE + "/" + layout + "/" + hash + ".pdf";
+  return DOCUMENT_CACHE + "/" + PDF_LAYOUT + "/" + hash + ".pdf";
 }
 
 // A working copy keeps raw selections for later editing. A valid-looking ID

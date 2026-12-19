@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { cleanInspectionTemplateXml } from "../contracts/inspection-template-cleanup.js";
 import path from "node:path";
 import JSZip from "jszip";
-import sharp from "sharp";
+import { documentImage } from "./application/media-image.js";
 import { brandLogo, brandHeaderXml, brandHeaderNamespaces } from "./brand.js";
 import { getObjectStorage, mediaStorageKey } from "./object-storage/index.js";
 import type { ObjectStorage } from "./object-storage/types.js";
@@ -495,17 +495,15 @@ async function imageToReplacement(
     return undefined;
   }
 
-  const bytes = await imageBytes(image.uri, storage);
-  const size = await sharp(bytes, { limitInputPixels: 40000000 }).metadata();
+  const { bytes, ...size } = await documentImage(
+    await imageBytes(image.uri, storage),
+  );
   const dataUrl =
     "data:image/" +
     (bytes[0] === 255 ? "jpeg" : "png") +
     ";base64," +
     bytes.toString("base64");
-  const dimensions = fitImageWithinBounds(
-    { width: size.width!, height: size.height! },
-    bounds,
-  );
+  const dimensions = fitImageWithinBounds(size, bounds);
 
   return {
     dataUrl,
